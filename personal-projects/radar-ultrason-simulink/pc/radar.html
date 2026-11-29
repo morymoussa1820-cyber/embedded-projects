@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Radar Tourelle - NUCLEO-F446RE</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #3f3; font-family: Consolas, monospace; }
+  #barre { display: flex; gap: 16px; align-items: center; padding: 10px 16px; background: #031; border-bottom: 1px solid #0a4; }
+  button { background: #0a4; color: #000; border: none; padding: 8px 16px; font: bold 15px Consolas, monospace; cursor: pointer; border-radius: 4px; }
+  button:disabled { background: #264; color: #8a8; cursor: default; }
+  #etat { font-size: 15px; }
+  #info { margin-left: auto; font-size: 18px; }
+  canvas { display: block; width: 100%; height: calc(100% - 52px); }
+  .rouge { color: #f44; }
+</style>
+</head>
+<body>
+<div id="barre">
+  <button id="btn">Connecter la carte</button>
+  <span id="etat">Non connectée — branche la NUCLEO puis clique sur le bouton</span>
+  <span id="info">Angle : --°  |  Distance : -- cm</span>
+</div>
+<canvas id="radar"></canvas>
+
+<script>
+// ---------------- Réglages ----------------
+const PORTEE_CM = 40;        // distance max affichée (même seuil que le buzzer)
+const BAUDRATE  = 115200;    // doit être identique à USART2 dans CubeMX
+
+// ---------------- Dessin ----------------
+const canvas = document.getElementById("radar");
+const ctx = canvas.getContext("2d");
+let angleActuel = 90;
+let distanceActuelle = 0;
+let points = [];             // objets détectés : {angle, distance, age}
+
+function redimensionner() {
+  canvas.width = canvas.clientWidth * devicePixelRatio;
+  canvas.height = canvas.clientHeight * devicePixelRatio;
+}
+window.addEventListener("resize", redimensionner);
+redimensionner();
+
+function dessiner() {
+  const w = canvas.width, h = canvas.height;
+  const cx = w / 2, cy = h * 0.92;
+  const r = Math.min(w * 0.46, h * 0.85);
+
+  // fond qui s'efface lentement -> effet de traînée
+  ctx.fillStyle = "rgba(0, 0, 0, 0.08)";
+  ctx.fillRect(0, 0, w, h);
+
+  // cercles de distance (10, 20, 30, 40 cm)
+  ctx.strokeStyle = "#0a4";
+  ctx.lineWidth = 2;
+  ctx.fillStyle = "#3f3";
+  ctx.font = (14 * devicePixelRatio) + "px Consolas";
+  for (let i = 1; i <= 4; i++) {
+    const ri = r * i / 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ri, Math.PI, 2 * Math.PI);
+    ctx.stroke();
+    ctx.fillText((PORTEE_CM * i / 4) + " cm", cx + ri + 4, cy - 4);
+  }
+
+  // lignes d'angle (30°, 60°, 90°, 120°, 150°)
+  for (let a = 30; a <= 150; a += 30) {
+    const rad = a * Math.PI / 180;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + r * Math.cos(rad), cy - r * Math.sin(rad));
+    ctx.stroke();
+    ctx.fillText(a + "°", cx + (r + 12) * Math.cos(rad) - 12, cy - (r + 12) * Math.sin(rad));
+  }
+
+  // ligne de balayage
+  const radB = angleActuel * Math.PI / 180;
+  ctx.strokeStyle = "#3f3";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + r * Math.cos(radB), cy - r * Math.sin(radB));
+  ctx.stroke();
+
+  // objets détectés (rouges, s'effacent avec le temps)
+  for (const p of points) {
+    const rad = p.angle * Math.PI / 180;
+    const d = r * p.distance / PORTEE_CM;
+    ctx.strokeStyle = "rgba(255, 50, 50, " + Math.max(0, 1 - p.age / 120) + ")";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cx + d * Math.cos(rad), cy - d * Math.sin(rad));
+    ctx.lineTo(cx + r * Math.cos(rad), cy - r * Math.sin(rad));
+    ctx.stroke();
+    p.age++;
+  }
+  points = points.filter(p => p.age < 120);
+
+  requestAnimationFrame(dessiner);
+}
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+dessiner();
+
+// ---------------- Lecture du port série ----------------
+const btn = document.getElementById("btn");
+const etat = document.getElementById("etat");
+const info = document.getElementById("info");
+
+function traiterMesure(angle, distance) {
+  // trame envoyée par la carte : 3 octets [255, angle, distance]
+  angleActuel = angle;
+  distanceActuelle = distance;
+  const detecte = distance > 0 && distance < PORTEE_CM;
+  if (detecte) points.push({ angle: angle, distance: distance, age: 0 });
+
+  info.innerHTML = "Angle : " + angle + "°  |  Distance : " +
+    (distance > 0 ? distance + " cm" : "rien") +
+    (detecte ? '  <span class="rouge">● OBJET DÉTECTÉ</span>' : "");
+}
+
+btn.addEventListener("click", async () => {
+  if (!("serial" in navigator)) {
+    etat.textContent = "Ce navigateur ne gère pas le port série : ouvre cette page avec Microsoft Edge ou Google Chrome.";
+    return;
+  }
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: BAUDRATE });
+    btn.disabled = true;
+    etat.textContent = "Connectée ✔ — réception des mesures en cours";
+
+    const lecteur = port.readable.getReader();
+    // Accepte les 2 formats :
+    //  - texte "angle,distance\n"  (version avec code C)
+    //  - octets [255, angle, distance] (version 100 % blocs)
+    let etape = 0;
+    let angle = 0;
+    let texte = "";
+    while (true) {
+      const { value, done } = await lecteur.read();
+      if (done) break;
+      for (const octet of value) {
+        if (octet === 255) {
+          etape = 1;
+        } else if (etape === 1) {
+          angle = octet;
+          etape = 2;
+        } else if (etape === 2) {
+          traiterMesure(angle, octet);
+          etape = 0;
+        } else if (octet === 10) {
+          const morceaux = texte.trim().split(",");
+          if (morceaux.length === 2) {
+            const a = parseInt(morceaux[0], 10);
+            const d = parseInt(morceaux[1], 10);
+            if (!isNaN(a) && !isNaN(d)) traiterMesure(a, d);
+          }
+          texte = "";
+        } else {
+          texte += String.fromCharCode(octet);
+        }
+      }
+    }
+  } catch (e) {
+    etat.textContent = "Erreur : " + e.message + " (le port est peut-être utilisé par un autre logiciel)";
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

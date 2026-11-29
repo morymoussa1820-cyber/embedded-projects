@@ -14,7 +14,7 @@ Travaux pratiques réalisés dans le cadre de mon cursus universitaire (sujet et
 
 Projets personnels : sujet, cahier des charges et réalisation entièrement définis par moi-même, sur mon propre matériel (NUCLEO-F446RE + capteurs/actionneurs achetés personnellement). C'est ici que se trouve le travail qui me représente le mieux.
 
-*(en cours de construction — premier projet à venir)*
+- [`radar-ultrason-simulink/`](personal-projects/radar-ultrason-simulink) — Radar à ultrasons sur NUCLEO-F446RE : balayage par servo, mesure HC-SR04 par timer en mode PWM Input, alarme et affichage radar sur PC — firmware 100 % blocs Simulink
 
 ## Stack technique
 
