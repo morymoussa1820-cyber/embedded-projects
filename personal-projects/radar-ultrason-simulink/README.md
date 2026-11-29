@@ -4,7 +4,19 @@ Radar qui balaie de 15° à 165° avec un servomoteur, mesure la distance avec u
 
 **Le firmware est entièrement conçu en blocs Simulink : aucune ligne de C écrite à la main.** Les broches et les timers sont configurés dans STM32CubeMX, puis Simulink (Embedded Coder + STM32 Microcontroller Blockset) génère, compile et flashe le code sur la carte.
 
-> 📷 *Photo / vidéo du montage à ajouter ici.*
+<p align="center">
+  <img src="media/demo_radar.gif" alt="Démonstration : balayage et affichage radar" width="300">
+</p>
+
+<p align="center">
+  🎬 <a href="media/demo_radar.mp4"><b>Voir la vidéo de démonstration</b></a> (balayage, détection de la main, alarme et affichage radar sur le PC)
+</p>
+
+| Montage | Vue d'ensemble |
+| --- | --- |
+| ![Montage vu de dessus](images/montage_dessus.jpg) | ![Vue d'ensemble du montage](images/montage_vue2.jpg) |
+
+*Capteur HC-SR04 fixé sur le palonnier du servomoteur, buzzer sur la plaque d'essai, NUCLEO-F446RE reliée au PC par USB.*
 
 ## Sommaire
 
